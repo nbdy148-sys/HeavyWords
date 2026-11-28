@@ -2,7 +2,7 @@
 
 A typing physics game. Words you type fall onto a beam balanced on a single point. Consonants are weights, vowels are balloons, and you have to keep the beam from tipping over.
 
-**Play:** https://nbdy148-sys.github.io/heavywords/
+**Play:** https://nbdy148-sys.github.io/HeavyWords/
 
 ## How to play
 
