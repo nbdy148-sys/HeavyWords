@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heavy Words: a typing physics game</title>
+<style>
+:root{--bg:#0e1424;--panel:#161d33;--line:#27304d;--ink:#e8ecf7;--muted:#8b95b5;--accent:#ffd166;--bad:#ff6b6b;--good:#6be3a1}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#app{max-width:1000px;margin:0 auto;padding:.8rem}
+.hud{display:flex;gap:1.2rem;align-items:center;flex-wrap:wrap;margin-bottom:.6rem}
+.hud h1{margin:0;font-size:1.25rem;letter-spacing:-.01em;margin-right:auto}
+.hud h1 span{color:var(--accent)}
+.stat{text-align:center;min-width:54px}
+.stat b{display:block;font-size:1.15rem;font-variant-numeric:tabular-nums;line-height:1.1}
+.stat i{font-style:normal;font-size:.65rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+#hearts{letter-spacing:.1em}
+.stage{position:relative;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#0b1020}
+canvas{display:block;width:100%;height:auto;aspect-ratio:1000/600;touch-action:none;cursor:crosshair}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:1rem;background:rgba(8,11,22,.78);backdrop-filter:blur(3px)}
+.overlay.hidden{display:none}
+.card{max-width:520px;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:1.5rem 1.6rem;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.card h2{margin:0 0 .3rem;font-size:1.7rem;letter-spacing:-.02em}
+.card p{margin:.3rem 0 .8rem;color:var(--muted)}
+.card ul{margin:.5rem 0 1rem;padding-left:1.1rem;color:#c5cce3;font-size:.93rem}
+.card li{margin:.25rem 0}
+.k{display:inline-block;padding:0 .35rem;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;font-size:.8rem;background:#0e1424}
+.chip{display:inline-block;padding:.02rem .4rem;border-radius:5px;font-weight:700;font-size:.82rem;color:#fff}
+.c1{background:#3c4f7a}.c2{background:#7a2e3a}.cv{background:#e58aa6;color:#2a1020}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:.65rem 1.2rem;font-weight:700}
+.primary{background:var(--accent);color:#2a2000}
+.primary:hover{filter:brightness(1.08)}
+.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.bar{display:flex;gap:.6rem;margin-top:.7rem}
+#inp{flex:1;min-width:0;font:700 1.4rem/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;padding:.8rem 1rem;border-radius:12px;border:2px solid var(--line);background:var(--panel);color:var(--ink);outline:none}
+#inp:focus{border-color:var(--accent)}
+#inp::placeholder{letter-spacing:.02em;font-weight:400;text-transform:none;font-size:1rem;color:var(--muted)}
+.help{margin-top:.5rem;color:var(--muted);font-size:.82rem;text-align:center}
+.reason{color:var(--bad);font-weight:700;margin:0 0 .6rem}
+.res{display:flex;gap:1rem;margin:.8rem 0 1rem}
+.res .stat{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:.6rem}
+.res .stat b{font-size:1.6rem}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="hud">
+    <h1>Heavy <span>Words</span></h1>
+    <div class="stat"><b id="hScore">0</b><i>Score</i></div>
+    <div class="stat"><b id="hWords">0</b><i>Words</i></div>
+    <div class="stat"><b id="hTime">0:00</b><i>Time</i></div>
+    <div class="stat"><b id="hBest">0</b><i>Best</i></div>
+    <div class="stat"><b id="hearts">♥♥♥</b><i>Lives</i></div>
+  </div>
+
+  <div class="stage">
+    <canvas id="c" width="1000" height="600"></canvas>
+
+    <div id="intro" class="overlay">
+      <div class="card">
+        <h2>⚖️ Heavy Words</h2>
+        <p>Type words. They fall onto a beam balanced on a single point. Keep it from tipping over.</p>
+        <ul>
+          <li>Consonants are weights: <span class="chip c1">T</span> = 1, rare letters <span class="chip c2">J Q X Z K V W</span> = 2.</li>
+          <li>Vowels are balloons: <span class="chip cv">A E I O U</span> lift upward (−0.6) instead of pressing down.</li>
+          <li>Longer words weigh more, and the farther from the middle, the harder they push.</li>
+          <li>Red words from the sky arrive on their own. Counter them fast.</li>
+          <li>On a steep tilt, words slide downhill. If 3 of yours fall off, you lose.</li>
+        </ul>
+        <p style="margin-bottom:1rem"><span class="k">←</span> <span class="k">→</span> or mouse to aim · type a word · <span class="k">Enter</span> to drop</p>
+        <button class="primary" id="startBtn">Start (Enter)</button>
+      </div>
+    </div>
+
+    <div id="over" class="overlay hidden">
+      <div class="card">
+        <h2 id="oTitle">Collapse!</h2>
+        <p class="reason" id="oReason"></p>
+        <div class="res">
+          <div class="stat"><b id="oScore">0</b><i>Score</i></div>
+          <div class="stat"><b id="oWords">0</b><i>Words</i></div>
+          <div class="stat"><b id="oTime">0:00</b><i>Time</i></div>
+        </div>
+        <p id="oBest"></p>
+        <div style="display:flex;gap:.6rem">
+          <button class="primary" id="againBtn">Play again (Enter)</button>
+          <button class="ghost" id="copyBtn">Copy result</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bar">
+    <input id="inp" type="text" maxlength="12" placeholder="type a word, press Enter to drop" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+    <button class="primary" id="dropBtn">Drop</button>
+  </div>
+  <div class="help">Aim with <b>← →</b> or the mouse / touch. Vowel-only words like “AUDIO” are pure lift.</div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ================= constants ================= */
+const W = 1000, H = 600;
+const CX = 500, CY = 430;          // pivot (beam centre)
+const HL = 380;                    // beam half length
+const T = 16;                      // beam thickness
+const TW = 26, TH = 30;            // tile size
+const G = 50;                      // torque scale
+const K = 290000;                  // restoring stiffness
+const ZETA = 0.35;                 // damping ratio
+const I0 = 20000;
+const LIM = 0.65;                  // collapse angle (rad, ~37 deg)
+const SLIDE0 = 0.26;               // slide starts here (~15 deg)
+const GRAV = 1400;
+const MAXLEN = 12;
+const RARE = new Set('JQXZKVW'.split(''));
+const VOW  = new Set('AEIOU'.split(''));
+const BAL  = { A:'#ff8fab', E:'#ffd166', I:'#8ecae6', O:'#95d5b2', U:'#cdb4db' };
+
+const GREMLINS = [
+  ['TRUCK','BRICK','ANVIL','STONE','CRYPT','LEAD','BLOCK','CHAIN'],
+  ['BOULDER','KNAPSACK','BLIZZARD','TRUNKS','CRYSTALS','WRENCH','STRENGTH','CLOCKS'],
+  ['BULLDOZER','SKYSCRAPER','BACKPACKS','SCHNAPPS','TWELFTHS','THUNDERSTRUCK','STRONGBOX','FLYWHEELS']
+];
+
+/* ================= state ================= */
+const S = {
+  state:'intro', th:0, om:0, clock:0, t:0, score:0, words:0, strikes:0,
+  items:[], fall:[], debris:[], floats:[], warn:null, nextG:8,
+  dropX:CX, cool:0, steady:0, reason:'', collapseDir:0, best:0
+};
+
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d');
+const inp = $('inp');
+
+try{ S.best = +localStorage.getItem('heavywords.best') || 0; }catch(e){}
+
+/* ================= word model ================= */
+const mass = ch => VOW.has(ch) ? -0.6 : (RARE.has(ch) ? 2 : 1);
+function makeTiles(word){ return word.split('').map(ch => ({ ch, m: mass(ch) })); }
+const netMass = tiles => tiles.reduce((a,t) => a + t.m, 0);
+const wordWidth = tiles => tiles.length * TW;
+const fmtTime = s => Math.floor(s/60) + ':' + String(Math.floor(s%60)).padStart(2,'0');
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+
+/* ================= game flow ================= */
+function reset(){
+  Object.assign(S, { th:0, om:0, t:0, score:0, words:0, strikes:0, items:[], fall:[], debris:[], floats:[],
+    warn:null, nextG:8, dropX:CX, cool:0, steady:0, reason:'', collapseDir:0 });
+  inp.value = '';
+}
+function start(){
+  reset(); S.state = 'playing';
+  $('intro').classList.add('hidden'); $('over').classList.add('hidden');
+  inp.focus(); hud(true);
+}
+function endGame(reason, collapseDir){
+  if(S.state !== 'playing') return;
+  S.state = 'ending'; S.reason = reason; S.collapseDir = collapseDir || 0;
+  if(S.score > S.best){ S.best = S.score; try{ localStorage.setItem('heavywords.best', S.best); }catch(e){} }
+  setTimeout(() => {
+    $('oTitle').textContent = collapseDir ? 'Collapse!' : 'Too many fell off!';
+    $('oReason').textContent = reason;
+    $('oScore').textContent = S.score; $('oWords').textContent = S.words; $('oTime').textContent = fmtTime(S.t);
+    $('oBest').textContent = S.score >= S.best ? '🏆 New best score!' : 'Best: ' + S.best;
+    $('over').classList.remove('hidden');
+    S.state = 'over';
+  }, 900);
+}
+
+function spawnFall(word, x, gremlin){
+  const tiles = makeTiles(word), w = wordWidth(tiles);
+  const half = HL - w/2;
+  S.fall.push({ word, tiles, w, x: clamp(x, CX - half, CX + half), y: 60, vy: 0, gremlin: !!gremlin });
+}
+function tryDrop(){
+  if(S.state !== 'playing' || S.cool > 0) return;
+  const word = inp.value.toUpperCase().replace(/[^A-Z]/g,'').slice(0, MAXLEN);
+  if(!word) return;
+  spawnFall(word, S.dropX, false);
+  inp.value = ''; S.cool = 0.45;
+}
+function gremlinInterval(){ return Math.max(3.8, 10 - S.t * 0.07); }
+function pickGremlin(){
+  const tier = S.t < 40 ? 0 : (S.t < 100 ? 1 : 2);
+  const pool = GREMLINS[tier].concat(tier ? GREMLINS[tier-1] : []);
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+/* ================= physics ================= */
+function tileOffsets(it){ // beam-local x of each tile
+  const n = it.tiles.length;
+  return it.tiles.map((t,i) => it.s + (i - (n-1)/2) * TW);
+}
+
+function step(dt){
+  S.clock += dt;
+  if(S.state === 'ending'){ // collapse animation
+    if(S.collapseDir){ S.th += S.collapseDir * dt * 1.4; S.th = clamp(S.th, -1.05, 1.05); }
+    updateDebris(dt); updateFloats(dt);
+    return;
+  }
+  if(S.state !== 'playing') { updateDebris(dt); updateFloats(dt); return; }
+
+  S.t += dt; S.cool = Math.max(0, S.cool - dt);
+
+  // gremlins
+  if(!S.warn && S.t >= S.nextG){
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const word = pickGremlin();
+    const w = wordWidth(makeTiles(word));
+    const off = 90 + Math.random() * (HL - 90 - w/2);
+    S.warn = { word, x: CX + side * off, t: 1.3 };
+  }
+  if(S.warn){
+    S.warn.t -= dt;
+    if(S.warn.t <= 0){ spawnFall(S.warn.word, S.warn.x, true); S.warn = null; S.nextG = S.t + gremlinInterval(); }
+  }
+
+  // falling words
+  const ct = Math.cos(S.th), tn = Math.tan(S.th);
+  for(let i = S.fall.length - 1; i >= 0; i--){
+    const f = S.fall[i];
+    f.vy += GRAV * dt; f.y += f.vy * dt;
+    let s = (f.x - CX) / ct;
+    if(Math.abs(s) > HL + f.w/2 || f.y > H + 80){ if(f.y > H + 80) S.fall.splice(i,1); continue; } // misses the beam
+    const half = HL - f.w/2;
+    s = clamp(s, -half, half);
+    let level = 0;
+    for(const it of S.items){
+      if(Math.abs(s - it.s) < (f.w + it.w)/2 - 2) level = Math.max(level, it.level + 1);
+    }
+    const surf = CY + (f.x - CX) * tn - (T/2) / ct - level * TH;
+    if(f.y >= surf){
+      const it = { word:f.word, tiles:f.tiles, w:f.w, s, level, gremlin:f.gremlin };
+      S.items.push(it); S.fall.splice(i,1);
+      // impact kick
+      const I = inertia();
+      S.om += 0.02 * Math.max(0.5, Math.abs(netMass(f.tiles))) * Math.sign(netMass(f.tiles) || 1) * s * f.vy / I;
+      if(!f.gremlin){
+        const pts = Math.round(f.tiles.reduce((a,t) => a + Math.abs(t.m) * 10, 0));
+        S.score += pts; S.words++;
+        S.floats.push({ x: f.x, y: surf - 50, txt:'+' + pts, life:1.1, col:'#ffd166' });
+      }
+    }
+  }
+
+  // beam dynamics (two substeps)
+  for(let k = 0; k < 2; k++){
+    const h = dt / 2;
+    let tau = 0;
+    const c = Math.cos(S.th);
+    for(const it of S.items){
+      const offs = tileOffsets(it);
+      for(let i = 0; i < offs.length; i++) tau += G * it.tiles[i].m * offs[i] * c;
+    }
+    const I = inertia();
+    const cdamp = 2 * ZETA * Math.sqrt(K * I);
+    const alpha = (tau - K * S.th - cdamp * S.om) / I;
+    S.om += alpha * h; S.th += S.om * h;
+  }
+
+  // sliding & falling off
+  const ad = Math.abs(S.th);
+  if(ad > SLIDE0){
+    const v = Math.sign(S.th) * (ad - SLIDE0) * 520 * dt;
+    for(let i = S.items.length - 1; i >= 0; i--){
+      const it = S.items[i];
+      it.s += v;
+      if(Math.abs(it.s) > HL + 6){
+        const c = Math.cos(S.th), sn = Math.sin(S.th);
+        S.debris.push({ it, x: CX + it.s * c, y: CY + it.s * sn - T/2 - it.level*TH, vx: Math.sign(it.s) * 140, vy: -160, rot:0, vr: Math.sign(it.s) * 2.2 });
+        S.items.splice(i,1);
+        if(!it.gremlin){
+          S.strikes++;
+          S.floats.push({ x: clamp(CX + it.s * c, 80, W-80), y: CY - 90, txt: it.word + ' fell off!', life:1.6, col:'#ff6b6b' });
+        } else {
+          S.floats.push({ x: clamp(CX + it.s * c, 80, W-80), y: CY - 90, txt:'shed ' + it.word, life:1.2, col:'#6be3a1' });
+        }
+      }
+    }
+  }
+
+  // steady bonus
+  if(S.items.length && Math.abs(S.th) < 0.09){
+    S.steady += dt;
+    if(S.steady >= 1){ S.steady -= 1; S.score += 5; S.floats.push({ x: CX, y: CY - 150, txt:'+5 steady', life:0.9, col:'#6be3a1' }); }
+  } else S.steady = Math.max(0, S.steady - dt);
+
+  updateDebris(dt); updateFloats(dt);
+
+  // end conditions
+  if(Math.abs(S.th) >= LIM) endGame('The beam tipped over.', Math.sign(S.th));
+  else if(S.strikes >= 3) endGame('Three of your words slid off the beam.', 0);
+}
+function inertia(){
+  let sum = 0;
+  for(const it of S.items){
+    const offs = tileOffsets(it);
+    for(let i = 0; i < offs.length; i++) sum += Math.abs(it.tiles[i].m) * offs[i] * offs[i];
+  }
+  return I0 + 0.15 * sum;
+}
+function updateDebris(dt){
+  for(let i = S.debris.length-1; i >= 0; i--){
+    const d = S.debris[i]; d.vy += GRAV * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.rot += d.vr * dt;
+    if(d.y > H + 120) S.debris.splice(i,1);
+  }
+}
+function updateFloats(dt){
+  for(let i = S.floats.length-1; i >= 0; i--){ const f = S.floats[i]; f.life -= dt; f.y -= 28 * dt; if(f.life <= 0) S.floats.splice(i,1); }
+}
+
+/* ================= drawing ================= */
+function rr(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+function drawTiles(tiles, cx, baseY, gremlin, alpha){
+  const n = tiles.length;
+  ctx.globalAlpha = alpha == null ? 1 : alpha;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for(let i = 0; i < n; i++){
+    const t = tiles[i], x = cx + (i - (n-1)/2) * TW;
+    if(t.m < 0){
+      const by = baseY - TH*0.5 - 26 + Math.sin(S.clock * 2.2 + i * 1.7) * 3;
+      ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, baseY); ctx.quadraticCurveTo(x + 5 * Math.sin(S.clock * 1.5 + i), (baseY + by)/2, x, by + 15); ctx.stroke();
+      ctx.fillStyle = gremlin ? '#ff7a59' : BAL[t.ch];
+      ctx.beginPath(); ctx.ellipse(x, by, TW * 0.5, 15, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(x - 4, by - 6, 3.5, 5, -0.5, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#2a1020'; ctx.font = '700 15px ui-monospace,Menlo,Consolas,monospace'; ctx.fillText(t.ch, x, by + 1);
+    } else {
+      ctx.fillStyle = gremlin ? (t.m > 1 ? '#8e2a14' : '#c4471f') : (t.m > 1 ? '#7a2e3a' : '#3c4f7a');
+      rr(x - TW/2 + 1, baseY - TH + 1, TW - 2, TH - 2, 5); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = '700 17px ui-monospace,Menlo,Consolas,monospace'; ctx.fillText(t.ch, x, baseY - TH/2 + 1);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function draw(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = Math.round(cv.clientWidth * dpr) || W;
+  if(cv.width !== cw){ cv.width = cw; cv.height = Math.round(cw * H / W); }
+  ctx.setTransform(cv.width / W, 0, 0, cv.width / W, 0, 0);
+
+  // background
+  const g = ctx.createLinearGradient(0,0,0,H); g.addColorStop(0,'#0b1020'); g.addColorStop(1,'#16213f');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle = 'rgba(120,140,200,.08)'; ctx.lineWidth = 1;
+  for(let x = 0; x <= W; x += 50){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for(let y = 0; y <= H; y += 50){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+  // ground + fulcrum
+  ctx.fillStyle = '#10182e'; ctx.fillRect(0, CY + 140, W, H - CY - 140);
+  ctx.strokeStyle = '#2a3558'; ctx.beginPath(); ctx.moveTo(0, CY + 140); ctx.lineTo(W, CY + 140); ctx.stroke();
+  ctx.fillStyle = '#4a587f';
+  ctx.beginPath(); ctx.moveTo(CX, CY + T/2); ctx.lineTo(CX - 62, CY + 140); ctx.lineTo(CX + 62, CY + 140); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#6a7aa6'; ctx.stroke();
+
+  // danger gauge
+  const gx = 320, gy = 20, gw = 360;
+  ctx.fillStyle = 'rgba(255,255,255,.06)'; rr(gx, gy, gw, 8, 4); ctx.fill();
+  const gr = ctx.createLinearGradient(gx,0,gx+gw,0); gr.addColorStop(0,'#ff6b6b'); gr.addColorStop(.3,'#ffd166'); gr.addColorStop(.5,'#6be3a1'); gr.addColorStop(.7,'#ffd166'); gr.addColorStop(1,'#ff6b6b');
+  ctx.globalAlpha = .55; ctx.fillStyle = gr; rr(gx, gy, gw, 8, 4); ctx.fill(); ctx.globalAlpha = 1;
+  const mx = gx + gw/2 + clamp(S.th / LIM, -1, 1) * gw/2;
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(mx, gy + 4, 7, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillText(Math.abs(S.th) < 0.05 ? 'LEVEL' : Math.abs(S.th) > LIM * 0.7 ? 'DANGER' : 'TILT', gx + gw/2, gy + 26);
+
+  // beam + landed words (rotated frame)
+  ctx.save(); ctx.translate(CX, CY); ctx.rotate(S.th);
+  ctx.fillStyle = '#d9b27a'; rr(-HL, -T/2, HL*2, T, 5); ctx.fill();
+  ctx.strokeStyle = '#8c6a3a'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#8c6a3a';
+  for(let x = -HL + 40; x < HL; x += 40){ ctx.fillRect(x - 1, -T/2, 2, x % 200 === 0 || x === 0 ? 8 : 4); }
+  ctx.fillStyle = '#ffd166'; ctx.fillRect(-2, -T/2 - 4, 4, 6);
+  for(const it of S.items) drawTiles(it.tiles, it.s, -T/2 - it.level * TH, it.gremlin);
+  ctx.restore();
+
+  // pivot cap
+  ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.arc(CX, CY, 5, 0, Math.PI*2); ctx.fill();
+
+  // falling & debris
+  for(const f of S.fall) drawTiles(f.tiles, f.x, f.y, f.gremlin);
+  for(const d of S.debris){ ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(d.rot); drawTiles(d.it.tiles, 0, 0, d.it.gremlin, .85); ctx.restore(); }
+
+  // gremlin warning
+  if(S.warn){
+    const a = 0.5 + 0.5 * Math.sin(S.clock * 16);
+    ctx.fillStyle = 'rgba(255,107,107,' + (0.35 + a * 0.5) + ')';
+    ctx.beginPath(); ctx.moveTo(S.warn.x, 70); ctx.lineTo(S.warn.x - 12, 46); ctx.lineTo(S.warn.x + 12, 46); ctx.closePath(); ctx.fill();
+    ctx.font = '700 15px ui-monospace,Menlo,monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#ff8a8a';
+    ctx.fillText('⚠ ' + S.warn.word, clamp(S.warn.x, 90, W - 90), 38);
+  }
+
+  // aim + preview
+  if(S.state === 'playing'){
+    const word = inp.value.toUpperCase().replace(/[^A-Z]/g,'').slice(0, MAXLEN);
+    ctx.strokeStyle = 'rgba(255,209,102,.35)'; ctx.setLineDash([5,6]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(S.dropX, 120); ctx.lineTo(S.dropX, CY - 30); ctx.stroke(); ctx.setLineDash([]);
+    if(word){
+      const tiles = makeTiles(word), net = netMass(tiles), w = wordWidth(tiles);
+      const x = clamp(S.dropX, CX - HL + w/2, CX + HL - w/2);
+      drawTiles(tiles, x, 112, false, S.cool > 0 ? 0.35 : 0.8);
+      ctx.font = '700 13px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = net >= 0 ? '#ffd166' : '#8ecae6';
+      ctx.fillText((net >= 0 ? '↓ ' : '↑ ') + Math.abs(net).toFixed(1) + (net >= 0 ? ' heavy' : ' lift'), x, 124 + 14);
+    } else {
+      ctx.fillStyle = 'rgba(255,209,102,.6)'; ctx.beginPath(); ctx.moveTo(S.dropX, 130); ctx.lineTo(S.dropX - 8, 116); ctx.lineTo(S.dropX + 8, 116); ctx.closePath(); ctx.fill();
+    }
+  }
+
+  // floating texts
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  for(const f of S.floats){ ctx.globalAlpha = clamp(f.life * 1.4, 0, 1); ctx.fillStyle = f.col; ctx.font = '700 17px system-ui'; ctx.fillText(f.txt, f.x, f.y); }
+  ctx.globalAlpha = 1;
+}
+
+/* ================= HUD ================= */
+let hudCache = '';
+function hud(force){
+  const key = [S.score, S.words, Math.floor(S.t), S.best, S.strikes].join('|');
+  if(!force && key === hudCache) return; hudCache = key;
+  $('hScore').textContent = S.score; $('hWords').textContent = S.words;
+  $('hTime').textContent = fmtTime(S.t); $('hBest').textContent = Math.max(S.best, S.score);
+  $('hearts').textContent = '♥'.repeat(Math.max(0, 3 - S.strikes)) + '♡'.repeat(Math.min(3, S.strikes));
+}
+
+/* ================= input ================= */
+inp.addEventListener('input', () => { inp.value = inp.value.replace(/[^a-zA-Z]/g,'').slice(0, MAXLEN); });
+window.addEventListener('keydown', e => {
+  if(e.key === 'Enter'){
+    e.preventDefault();
+    if(S.state === 'intro' || S.state === 'over') start(); else tryDrop();
+  } else if(e.key === 'ArrowLeft' || e.key === 'ArrowRight'){
+    e.preventDefault();
+    S.dropX = clamp(S.dropX + (e.key === 'ArrowLeft' ? -22 : 22), CX - HL + 20, CX + HL - 20);
+  } else if(S.state === 'playing' && document.activeElement !== inp && /^[a-zA-Z]$/.test(e.key) && !e.ctrlKey && !e.metaKey){
+    inp.focus();
+  }
+});
+function aim(e){
+  const r = cv.getBoundingClientRect();
+  const x = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) * W / r.width;
+  S.dropX = clamp(x, CX - HL + 20, CX + HL - 20);
+}
+cv.addEventListener('mousemove', aim);
+cv.addEventListener('pointerdown', e => { aim(e); if(S.state === 'playing') inp.focus(); });
+cv.addEventListener('touchmove', e => { aim(e); e.preventDefault(); }, { passive:false });
+$('startBtn').onclick = start;
+$('againBtn').onclick = start;
+$('dropBtn').onclick = () => { tryDrop(); inp.focus(); };
+$('copyBtn').onclick = async () => {
+  const txt = '⚖️ Heavy Words: ' + S.score + ' points, ' + S.words + ' words, ' + fmtTime(S.t) + ' on the beam.';
+  try{ await navigator.clipboard.writeText(txt); $('copyBtn').textContent = 'Copied!'; }
+  catch(e){ $('copyBtn').textContent = txt; }
+};
+document.addEventListener('click', e => { if(S.state === 'playing' && !e.target.closest('button')) inp.focus(); });
+
+/* ================= loop ================= */
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(0.033, (now - last) / 1000); last = now;
+  step(dt); draw(); hud();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+hud(true);
+
+// test hook (harmless)
+window.__hw = { S, step, spawnFall, start };
+})();
+</script>
+</body>
+</html>
